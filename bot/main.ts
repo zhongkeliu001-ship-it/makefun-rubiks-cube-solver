@@ -711,6 +711,37 @@ function validateFacelets(s) {
   return null;
 }
 
+function readGraderInstances() {
+  const inDir = process.env.MAKEFUN_INPUT_DIR;
+  const outDir = process.env.MAKEFUN_OUTPUT_DIR;
+  if (!inDir || !outDir) return null;
+  try {
+    if (!fs.existsSync(inDir) || !fs.statSync(inDir).isDirectory()) return null;
+    const ids = fs.readdirSync(inDir).filter((n) => {
+      try { return fs.statSync(path.join(inDir, n)).isDirectory(); } catch (e) { return false; }
+    }).sort();
+    const instances = [];
+    for (const id of ids) {
+      const p = path.join(inDir, id, "cube.txt");
+      if (!fs.existsSync(p)) continue;
+      const txt = fs.readFileSync(p, "utf8").replace(/\s+/g, "");
+      if (txt) instances.push({ id, cube: txt });
+    }
+    if (instances.length) return { instances, outDir };
+    // Fallback: cube*.txt directly under the input dir.
+    const names = fs.readdirSync(inDir).filter((n) => /^cube.*\.txt$/i.test(n)).sort();
+    const inst2 = [];
+    for (const n of names) {
+      const txt = fs.readFileSync(path.join(inDir, n), "utf8").replace(/\s+/g, "");
+      if (txt) inst2.push({ id: n.replace(/\.txt$/i, ""), cube: txt });
+    }
+    if (inst2.length) return { instances: inst2, outDir };
+  } catch (e) {
+    return null;
+  }
+  return null;
+}
+
 function readCubeStrings() {
   const arg = process.argv[2];
   const tried = [];
@@ -748,6 +779,27 @@ function readCubeStrings() {
 }
 
 function main() {
+  const grader = readGraderInstances();
+  if (grader) {
+    const tables = new Tables();
+    tables.build();
+    const solver = new Solver(tables);
+    const answers = [];
+    for (const inst of grader.instances) {
+      const err = validateFacelets(inst.cube);
+      if (err) throw new Error("invalid cube string: " + err + " (" + inst.cube.slice(0, 20) + "...)");
+      const cubie = faceletToCubie(inst.cube);
+      const moves = solver.solve(cubie);
+      if (!moves) throw new Error("no solution found for cube " + inst.cube);
+      const line = movesToString(moves);
+      answers.push(line);
+      const dir = path.join(grader.outDir, inst.id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "solution.txt"), line + "\n");
+    }
+    process.stdout.write(answers.join("\n") + "\n");
+    return;
+  }
   const cubes = readCubeStrings();
   const tables = new Tables();
   tables.build();
